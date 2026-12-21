@@ -70,8 +70,11 @@ class PostgreSQLAdapter(DatabaseAdapter):
                 f"Could not connect to PostgreSQL {self.cfg.host}:{self.cfg.port}/{self.cfg.database}: {exc}"
             ) from exc
 
-        # Set read-only transaction and statement timeout
+        # Set read-only transaction and statement timeout. Autocommit keeps the SETs
+        # outside a transaction, so they apply to every statement that follows.
         try:
+            if hasattr(self._conn, "autocommit"):
+                self._conn.autocommit = True
             with self._conn.cursor() as cur:
                 cur.execute("SELECT version();")
                 self._version = str(cur.fetchone()[0])
@@ -95,7 +98,9 @@ class PostgreSQLAdapter(DatabaseAdapter):
         return self._conn
 
     def server_info(self) -> str:
-        return f"PostgreSQL {self._version.split()[1] if len(self._version.split()) > 1 else ''}".strip()
+        parts = self._version.split()
+        version = parts[1] if len(parts) > 1 else ""
+        return f"PostgreSQL {version}".strip()
 
     def introspect(self) -> Schema:
         db = self.cfg.database

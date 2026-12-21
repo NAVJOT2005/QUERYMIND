@@ -12,7 +12,7 @@ import typer
 from rich.table import Table as RichTable
 
 from querymind import __version__, secrets, workspace
-from querymind.adapters.mysql import MySQLAdapter
+from querymind.adapters import build_adapter
 from querymind.agent.agent import Agent, AgentResult
 from querymind.config import (
     Settings,
@@ -98,7 +98,7 @@ def _fail(exc: Exception) -> typer.Exit:
 @contextmanager
 def _session(settings: Settings, status=None, on_clarify=None):
     """Connect the DB, build the LLM router, and yield a ready Agent."""
-    adapter = MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
+    adapter = build_adapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
     adapter.connect()
     try:
         def on_event(msg: str) -> None:
@@ -210,7 +210,7 @@ def run(sql: str = typer.Argument(..., help="SQL you wrote yourself.")):
     """Run your own SELECT through the same safety + row-limit pipeline (no LLM involved)."""
     try:
         settings = load_settings()
-        adapter = MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
+        adapter = build_adapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
         with adapter:
             schema = adapter.introspect()
             checked = validate(sql, set(schema.table_names), schema.database, adapter.dialect,
@@ -233,7 +233,7 @@ def schema(table: str = typer.Argument(None, help="Show full detail for one tabl
     """Show what QueryMind sees in your database."""
     try:
         settings = load_settings()
-        with MySQLAdapter(settings.db_config()) as adapter:
+        with build_adapter(settings.db_config()) as adapter:
             print_schema(adapter.introspect(), table)
     except QueryMindError as exc:
         raise _fail(exc)
@@ -330,27 +330,41 @@ def init():
     """Set up QueryMind for the current project (no secrets are written to the repo)."""
     root = find_project_root()
     out.print(f"[bold]Project root:[/] {root}")
-    hints = workspace.discover_db(root)
-    host, port, user, name = "127.0.0.1", 3306, "", ""
-    if hints:
-        h = hints[0]
-        out.print(f"Found a database in [cyan]{h.source}[/]: {h.user}@{h.host}:{h.port}/{h.name}")
-        if typer.confirm("Use it?", default=True):
-            host, port, user, name = h.host, h.port, h.user, h.name
-    host = typer.prompt("MySQL host", default=host)
-    port = int(typer.prompt("Port", default=port))
-    user = typer.prompt("User (a READ-ONLY user is strongly recommended)", default=user or None)
-    name = typer.prompt("Database name", default=name or None)
-
-    password = typer.prompt("Password (stored outside the repo; blank for none)",
-                            default="", hide_input=True, show_default=False)
-    if password:
-        secrets.set_secret("QUERYMIND_DB_PASSWORD", password)
-
     cfg_path = project_config_path(root)
-    update_toml(cfg_path, lambda d: d.setdefault("database", {}).update(
-        {"host": host, "port": port, "user": user, "name": name,
-         "password_env": "QUERYMIND_DB_PASSWORD"}))
+    engine = typer.prompt("Database engine (mysql/postgres/sqlite)", default="mysql").strip().lower()
+    if engine in ("sqlite", "sqlite3"):
+        path = typer.prompt("SQLite file (relative to the project)", default="./shop.db")
+        full = Path(path).expanduser()
+        full = full if full.is_absolute() else root / full
+        if not full.is_file():
+            err.print(f"[yellow]Note:[/] {full} does not exist yet. Create it before asking questions.")
+        update_toml(cfg_path, lambda d: d.setdefault("database", {}).update(
+            {"engine": "sqlite", "path": path}))
+    elif engine in ("mysql", "mariadb", "postgres", "postgresql"):
+        dialect = "postgres" if engine.startswith("postgres") else "mysql"
+        hints = workspace.discover_db(root)
+        host, port, user, name = "127.0.0.1", 5432 if dialect == "postgres" else 3306, "", ""
+        if hints:
+            h = hints[0]
+            out.print(f"Found a database in [cyan]{h.source}[/]: {h.user}@{h.host}:{h.port}/{h.name}")
+            if typer.confirm("Use it?", default=True):
+                host, port, user, name = h.host, h.port, h.user, h.name
+        host = typer.prompt(f"{'PostgreSQL' if dialect == 'postgres' else 'MySQL'} host", default=host)
+        port = int(typer.prompt("Port", default=port))
+        user = typer.prompt("User (a READ-ONLY user is strongly recommended)", default=user or None)
+        name = typer.prompt("Database name", default=name or None)
+
+        password = typer.prompt("Password (stored outside the repo; blank for none)",
+                                default="", hide_input=True, show_default=False)
+        if password:
+            secrets.set_secret("QUERYMIND_DB_PASSWORD", password)
+
+        update_toml(cfg_path, lambda d: d.setdefault("database", {}).update(
+            {"engine": dialect, "host": host, "port": port, "user": user, "name": name,
+             "password_env": "QUERYMIND_DB_PASSWORD"}))
+    else:
+        err.print(f"[red]Unknown engine '{engine}'. Use mysql, postgres, or sqlite.[/]")
+        raise typer.Exit(1)
     out.print(f"[green]Wrote[/] {cfg_path} [dim](contains no secrets; safe to commit)[/]")
 
     notes = root / "QUERYMIND.md"
@@ -360,7 +374,7 @@ def init():
 
     try:
         settings = load_settings()
-        with MySQLAdapter(settings.db_config()) as adapter:
+        with build_adapter(settings.db_config()) as adapter:
             n = len(adapter.introspect().tables)
             out.print(f"[green]Connected:[/] {adapter.server_info()}, {n} tables found.")
     except QueryMindError as exc:
@@ -406,7 +420,8 @@ def doctor():
     usable = usable_chain(settings)
     (ok if usable else bad)(f"usable providers in chain: {', '.join(p.name for p in usable) or 'none'}")
     try:
-        with MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"])) as adapter:
+        with build_adapter(settings.db_config(),
+                           timeout_s=int(settings.db["timeout_s"])) as adapter:
             ok(f"database: {adapter.server_info()}, {len(adapter.introspect().tables)} tables")
     except QueryMindError as exc:
         bad(f"database: {exc}")
@@ -604,7 +619,8 @@ def explain(
 
     try:
         settings = load_settings()
-        with MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"])) as adapter:
+        with build_adapter(settings.db_config(),
+                           timeout_s=int(settings.db["timeout_s"])) as adapter:
             schema = adapter.introspect()
             checked = validate(sql, set(schema.table_names), schema.database, adapter.dialect, int(settings.db["max_rows"]))
             plan = adapter.explain(checked.sql)
@@ -686,14 +702,20 @@ def write_cmd(
 ):
     """Approval-gated write execution with transaction dry-run and preview."""
     settings = load_settings()
+    cfg = settings.db_config()
+    if cfg.dialect != "mysql":
+        raise _fail(QueryMindError(
+            f"`querymind write` supports MySQL only for now (detected {cfg.dialect}). "
+            "Use `querymind run` for read-only queries on this database."
+        ))
     import pymysql
     try:
         conn = pymysql.connect(
-            host=settings.db_config().host,
-            port=settings.db_config().port,
-            user=settings.db_config().user,
-            password=settings.db_config().password,
-            database=settings.db_config().database,
+            host=cfg.host,
+            port=cfg.port,
+            user=cfg.user,
+            password=cfg.password,
+            database=cfg.database,
             connect_timeout=5,
             read_timeout=int(settings.db["timeout_s"]) + 5,
             autocommit=True,
@@ -703,7 +725,7 @@ def write_cmd(
         raise _fail(QueryMindError(f"Could not connect for write: {exc}"))
 
     try:
-        with MySQLAdapter(settings.db_config()) as adapter:
+        with build_adapter(settings.db_config()) as adapter:
             schema = adapter.introspect()
             validated = validate_write(sql_or_instruction, set(schema.table_names), schema.database, adapter.dialect)
 
@@ -765,6 +787,10 @@ def export(
     elif snippet:
         lang = snippet.lower().strip()
         db_cfg = settings.db_config()
+        if db_cfg.dialect != "mysql":
+            err.print(f"[red]Snippet export supports MySQL only for now (detected {db_cfg.dialect}).[/] "
+                      "Use --sql to save the query instead.")
+            raise typer.Exit(1)
         if lang in ("python", "py"):
             sys.stdout.write(generate_python_snippet(sql, db_cfg.host, db_cfg.port, db_cfg.user, db_cfg.database))
         elif lang in ("js", "javascript", "node", "ts"):

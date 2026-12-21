@@ -111,7 +111,49 @@ def test_missing_db_config_is_actionable(project):
         load_settings().db_config()
 
 
-def test_non_mysql_url_rejected(project, monkeypatch):
-    monkeypatch.setenv("QUERYMIND_DB_URL", "postgresql://u:p@h/db")
-    with pytest.raises(ConfigError, match="MySQL only"):
+def test_unsupported_url_scheme_rejected(project, monkeypatch):
+    monkeypatch.setenv("QUERYMIND_DB_URL", "oracle://u:p@h/db")
+    with pytest.raises(ConfigError, match="Unsupported database URL scheme"):
         load_settings().db_config()
+
+
+def test_postgres_url_parsed(project, monkeypatch):
+    monkeypatch.setenv("QUERYMIND_DB_URL", "postgresql+psycopg://u:p%40ss@pg.example/app")
+    cfg = load_settings().db_config()
+    assert (cfg.dialect, cfg.host, cfg.port, cfg.user, cfg.password, cfg.database) == (
+        "postgres", "pg.example", 5432, "u", "p@ss", "app")
+
+
+def test_sqlite_url_is_relative_to_project(project, monkeypatch):
+    monkeypatch.setenv("QUERYMIND_DB_URL", "sqlite:///./shop.db")
+    cfg = load_settings().db_config()
+    assert cfg.dialect == "sqlite" and cfg.database == "shop"
+    assert cfg.path == str((project / "shop.db").resolve())
+
+
+def test_sqlite_memory_url(project, monkeypatch):
+    monkeypatch.setenv("QUERYMIND_DB_URL", "sqlite://:memory:")
+    cfg = load_settings().db_config()
+    assert (cfg.dialect, cfg.path, cfg.database) == ("sqlite", ":memory:", "main")
+
+
+def test_absolute_sqlite_path(project, monkeypatch):
+    if os.name == "nt":
+        pytest.skip("four-slash URL form is POSIX-only")
+    monkeypatch.setenv("QUERYMIND_DB_URL", "sqlite:////tmp/qm_demo.db")
+    assert load_settings().db_config().path == "/tmp/qm_demo.db"
+
+
+def test_engine_field_selects_postgres(project):
+    from querymind.config import write_toml
+    write_toml(project_config_path(project),
+               {"database": {"engine": "postgres", "user": "ro", "name": "shop", "port": 5433}})
+    cfg = load_settings().db_config()
+    assert (cfg.dialect, cfg.port, cfg.database) == ("postgres", 5433, "shop")
+
+
+def test_sqlite_path_field_avoids_password(project):
+    from querymind.config import write_toml
+    write_toml(project_config_path(project), {"database": {"path": "./data/shop.db"}})
+    cfg = load_settings().db_config()
+    assert cfg.dialect == "sqlite" and cfg.path.endswith("shop.db") and cfg.password == ""

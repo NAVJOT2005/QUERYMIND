@@ -16,9 +16,10 @@ from typing import Any
 from rich.console import Console
 from rich.table import Table
 
-from querymind.adapters.mysql import MySQLAdapter
+from querymind.adapters import build_adapter
 from querymind.agent.agent import Agent, AgentResult
 from querymind.config import Settings, load_settings
+from querymind.errors import AllProvidersFailed
 from querymind.llm import build_router
 from querymind.workspace import load_notes
 
@@ -35,6 +36,7 @@ class QuestionResult:
     error: str | None = None
     repairs: int = 0
     model_calls: int = 0
+    attempts: int = 1
     elapsed_s: float = 0.0
 
 
@@ -59,6 +61,8 @@ def run_benchmark(
     questions_path: Path,
     max_questions: int | None = None,
     tier_filter: str | None = None,
+    retry_errors: int = 3,
+    retry_wait_s: int = 20,
 ) -> BenchmarkReport:
     questions = json.loads(questions_path.read_text(encoding="utf-8"))
     if tier_filter:
@@ -67,7 +71,7 @@ def run_benchmark(
         questions = questions[:max_questions]
 
     settings = load_settings()
-    adapter = MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
+    adapter = build_adapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
     adapter.connect()
 
     results: list[QuestionResult] = []
@@ -95,9 +99,25 @@ def run_benchmark(
 
             console.print(f"[{idx}/{len(questions)}] ({tier.upper()}) {text} ... ", end="")
             t0 = time.perf_counter()
+            attempts = 0
+            waited = 0.0
             try:
-                res: AgentResult = agent.ask(text)
-                elapsed = time.perf_counter() - t0
+                while True:
+                    attempts += 1
+                    try:
+                        res: AgentResult = agent.ask(text)
+                        break
+                    except AllProvidersFailed:
+                        # Free tiers throttle. An infra error is not a SQL failure, so wait
+                        # and ask again instead of scoring the model wrong.
+                        if attempts > retry_errors:
+                            raise
+                        wait = retry_wait_s * attempts
+                        console.print(f"[yellow]provider throttled, retry {attempts}/{retry_errors} in {wait}s[/] ", end="")
+                        time.sleep(wait)
+                        waited += wait
+                # Latency counts model and database time, not the time spent waiting on a throttle.
+                elapsed = time.perf_counter() - t0 - waited
                 status = res.status
                 if status == "ok":
                     console.print(f"[green]PASS[/] ({elapsed:.2f}s, {res.model_calls} calls, {res.repairs} repairs)")
@@ -116,11 +136,12 @@ def run_benchmark(
                         error=res.error,
                         repairs=res.repairs,
                         model_calls=res.model_calls,
+                        attempts=attempts,
                         elapsed_s=elapsed,
                     )
                 )
             except Exception as exc:
-                elapsed = time.perf_counter() - t0
+                elapsed = time.perf_counter() - t0 - waited
                 console.print(f"[red]ERROR[/] ({exc})")
                 results.append(
                     QuestionResult(
@@ -129,6 +150,7 @@ def run_benchmark(
                         question=text,
                         status="error",
                         error=str(exc),
+                        attempts=attempts,
                         elapsed_s=elapsed,
                     )
                 )
@@ -226,6 +248,9 @@ if __name__ == "__main__":
     parser.add_argument("--questions", default="bench/questions.json", help="Path to benchmark questions JSON.")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of questions.")
     parser.add_argument("--tier", choices=["easy", "medium", "hard"], default=None, help="Filter by tier.")
+    parser.add_argument("--retry-errors", type=int, default=3, help="Retries when every provider is throttled.")
+    parser.add_argument("--retry-wait", type=int, default=20, help="Base wait in seconds between retries.")
     args = parser.parse_args()
 
-    run_benchmark(Path(args.questions), max_questions=args.limit, tier_filter=args.tier)
+    run_benchmark(Path(args.questions), max_questions=args.limit, tier_filter=args.tier,
+                  retry_errors=args.retry_errors, retry_wait_s=args.retry_wait)

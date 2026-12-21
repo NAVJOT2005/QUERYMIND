@@ -10,7 +10,7 @@ import sys
 from typing import Any
 
 from querymind import __version__
-from querymind.adapters.mysql import MySQLAdapter
+from querymind.adapters import build_adapter
 from querymind.agent.agent import Agent
 from querymind.config import load_settings
 from querymind.llm import build_router
@@ -20,7 +20,7 @@ from querymind.workspace import load_notes
 
 def _build_agent():
     settings = load_settings()
-    adapter = MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
+    adapter = build_adapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
     adapter.connect()
     router = build_router(settings)
     agent = Agent(
@@ -37,7 +37,7 @@ def _tool_definitions() -> list[dict[str, Any]]:
     return [
         {
             "name": "querymind_ask",
-            "description": "Translate a natural language question into verified, executed MySQL query with explanations and results.",
+            "description": "Translate a natural language question into a validated, executed read-only SQL query with explanations and results (MySQL, PostgreSQL, or SQLite).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -125,7 +125,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> str:
     elif name == "querymind_run":
         sql = args.get("sql", "")
         settings = load_settings()
-        adapter = MySQLAdapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
+        adapter = build_adapter(settings.db_config(), timeout_s=int(settings.db["timeout_s"]))
         with adapter:
             schema = adapter.introspect()
             checked = validate(
@@ -147,7 +147,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> str:
     elif name == "querymind_schema":
         table = args.get("table")
         settings = load_settings()
-        adapter = MySQLAdapter(settings.db_config())
+        adapter = build_adapter(settings.db_config())
         with adapter:
             schema = adapter.introspect()
             if table:
@@ -160,7 +160,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> str:
     elif name == "querymind_explain":
         sql = args.get("sql", "")
         settings = load_settings()
-        adapter = MySQLAdapter(settings.db_config())
+        adapter = build_adapter(settings.db_config())
         with adapter:
             schema = adapter.introspect()
             checked = validate(

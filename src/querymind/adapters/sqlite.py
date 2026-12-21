@@ -17,16 +17,41 @@ from querymind.adapters.base import (
     Schema,
     Table,
 )
-from querymind.config import DBConfig
 from querymind.errors import DatabaseError
 
 _IDENT = re.compile(r"^[A-Za-z0-9_$]+$")
+
+# SQLite has no COMMENT syntax. A demo/build step can store comments here; we attach them
+# to the schema and then hide the table, so the model never sees it as queryable data.
+COMMENTS_TABLE = "querymind_comments"
 
 
 def _quote(ident: str) -> str:
     if not _IDENT.match(ident):
         raise DatabaseError(f"Refusing unusual identifier: {ident!r}")
     return f'"{ident}"'
+
+
+def _attach_comments(cur: sqlite3.Cursor, tables: dict[str, Table]) -> None:
+    """Copy comments from the side table into the schema, then remove the side table."""
+    try:
+        rows = cur.execute(
+            f"SELECT table_name, column_name, comment FROM {_quote(COMMENTS_TABLE)}"
+        ).fetchall()
+    except sqlite3.Error:
+        return
+    for table_name, column_name, comment in rows:
+        tab = tables.get(table_name)
+        if tab is None:
+            continue
+        if not column_name:
+            tab.comment = comment
+            continue
+        for col in tab.columns:
+            if col.name == column_name:
+                col.comment = comment
+                break
+    tables.pop(COMMENTS_TABLE, None)
 
 
 class SQLiteAdapter(DatabaseAdapter):
@@ -38,13 +63,23 @@ class SQLiteAdapter(DatabaseAdapter):
         self._conn: sqlite3.Connection | None = None
 
     def connect(self) -> None:
+        if self.db_path != ":memory:" and not Path(self.db_path).is_file():
+            raise DatabaseError(
+                f"SQLite database file not found: {self.db_path}. "
+                "Create it first, or use sqlite://:memory:."
+            )
         try:
+            # Engine-level read-only guard: the validator is the first line, these are the next.
+            # `mode=ro` opens the file read-only, so even a statement that turns query_only
+            # off by hand still cannot write.
+            uri = "file:" + Path(self.db_path).as_posix() + "?mode=ro"
             self._conn = sqlite3.connect(
-                self.db_path,
+                uri if self.db_path != ":memory:" else ":memory:",
                 timeout=self.timeout_s,
                 check_same_thread=False,
+                uri=self.db_path != ":memory:",
             )
-            # Enforce foreign keys
+            self._conn.execute("PRAGMA query_only = ON;")
             self._conn.execute("PRAGMA foreign_keys = ON;")
         except sqlite3.Error as exc:
             raise DatabaseError(f"Could not connect to SQLite database '{self.db_path}': {exc}") from exc
@@ -80,7 +115,7 @@ class SQLiteAdapter(DatabaseAdapter):
             for tname, tab in tables.items():
                 # Get column details: cid, name, type, notnull, dflt_value, pk
                 cur.execute(f"PRAGMA table_info({_quote(tname)});")
-                for cid, cname, ctype, notnull, dflt_val, pk in cur.fetchall():
+                for _cid, cname, ctype, notnull, _dflt, pk in cur.fetchall():
                     tab.columns.append(
                         Column(
                             name=cname,
@@ -100,10 +135,12 @@ class SQLiteAdapter(DatabaseAdapter):
 
                 # Get indexes
                 cur.execute(f"PRAGMA index_list({_quote(tname)});")
-                for _, iname, unique, origin, partial in cur.fetchall():
+                for _seq, iname, _unique, _origin, _partial in cur.fetchall():
                     cur.execute(f"PRAGMA index_info({_quote(iname)});")
                     cols = [row[2] for row in cur.fetchall()]
                     tab.indexes.append(f"{iname}({', '.join(cols)})")
+
+            _attach_comments(cur, tables)
         finally:
             cur.close()
 

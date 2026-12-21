@@ -2,11 +2,14 @@
 
 **Workspace-aware natural-language-to-SQL for your terminal. It reads your real schema, verifies every query safely, and works with free LLM APIs.**
 
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
-![Tests](https://img.shields.io/badge/tests-131%20passing-brightgreen)
-![Databases](https://img.shields.io/badge/databases-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-informational)
-![LLMs](https://img.shields.io/badge/LLMs-Gemini%20%7C%20Groq%20%7C%20Ollama-orange)
-![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![CI](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml/badge.svg)](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/querymind-cli)](https://pypi.org/project/querymind-cli/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/querymind-cli/)
+[![Tests](https://img.shields.io/badge/tests-196%20passing-brightgreen)](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml)
+[![Databases](https://img.shields.io/badge/databases-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-informational)](#)
+[![LLMs](https://img.shields.io/badge/LLMs-Gemini%20%7C%20Groq%20%7C%20Ollama-orange)](#)
+[![Docker](https://img.shields.io/badge/image-ghcr.io%2Fnavjot2005%2Fquerymind-blue)](https://github.com/NAVJOT2005/QUERYMIND/pkgs/container/querymind)
+[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
 ```bash
 querymind ask "top 5 customers by revenue in 2024"
@@ -123,12 +126,27 @@ Verify the installation:
 querymind --help
 ```
 
+Or install the published package, with no clone:
+
+```bash
+pip install querymind-cli        # or: pipx install querymind-cli
+```
+
+Or use Docker (no Python needed):
+
+```bash
+docker run --rm -v "$PWD:/work:ro" -e QUERYMIND_DB_URL=sqlite:///shop.db \
+  ghcr.io/navjot2005/querymind ask "how many orders were placed last month?"
+```
+
+Mount the folder that holds your SQLite file at `/work`. For MySQL or PostgreSQL, pass a network URL and add `--network host` (Linux) in place of the mount.
+
 ### Database drivers
 
 MySQL and MariaDB support (`pymysql`) and SQLite support (built into Python) work out of the box. To use PostgreSQL, also install a PostgreSQL driver:
 
 ```bash
-pip install "psycopg[binary]"
+pip install "querymind-cli[postgres]"
 ```
 
 (`pg8000` is also supported as a pure-Python alternative.)
@@ -234,6 +252,7 @@ QueryMind is built on a zero-trust model.
 ### Read-only by default
 
 - Read queries run in a read-only transaction (`SET SESSION TRANSACTION READ ONLY` on MySQL, or the equivalent on other engines).
+- SQLite files are opened at the file level with `mode=ro`, so a write fails even if a statement tries to turn off the session guard. `PRAGMA query_only = ON` is set too.
 - Strict server-side timeouts (such as `MAX_EXECUTION_TIME`) and clamped result limits are enforced.
 
 ### AST validation
@@ -304,11 +323,14 @@ Example client configuration:
   "mcpServers": {
     "querymind": {
       "command": "querymind",
-      "args": ["mcp"]
+      "args": ["mcp"],
+      "env": { "QUERYMIND_DB_URL": "sqlite:///./shop.db" }
     }
   }
 }
 ```
+
+Tools: `querymind_ask` (plain English), `querymind_run` (a SELECT that still goes through the validator, the row limit and `EXPLAIN`), `querymind_schema` and `querymind_explain`. There is no write tool.
 
 ---
 
@@ -329,6 +351,26 @@ A built-in benchmark suite measures end-to-end quality.
 ```bash
 python bench/runner.py
 ```
+
+### Results
+
+45 questions on the demo shop database, Gemini 3.5 Flash on the free tier (see [bench/report.md](bench/report.md)):
+
+| Metric | Result |
+|---|---|
+| Overall accuracy | **97.8%** (44/45) |
+| Easy | 93.3% (14/15) |
+| Medium | 100% (15/15) |
+| Hard | 100% (15/15) |
+| Average latency | 3.39 s |
+| Average model calls | 1.1 |
+| Self-repair rate | 0% |
+
+The one miss was a provider rate limit after 4 retries, not a wrong query. The runner waits and retries on throttling (`--retry-errors`, `--retry-wait`) and does not count the wait in the latency.
+
+### Safety tests
+
+`tests/test_adversarial_sql.py` sends 51 hostile inputs (stacked statements, `INTO OUTFILE`, `LOAD_FILE`, `SLEEP`, comment-smuggled writes, and attempts to turn off the read-only guard) through the validator, through the real MCP `querymind_run` tool, and straight at a SQLite file. No payload changed a row. Details and limits are in [bench/safety-report.md](bench/safety-report.md).
 
 ---
 
@@ -365,7 +407,7 @@ querymind-cli/
 ├── bench/
 │   ├── questions.json         # 45 tiered evaluation questions
 │   └── runner.py              # Benchmark runner
-└── tests/                     # 131 automated unit tests
+└── tests/                     # 196 unit, integration and adversarial tests
 ```
 
 The codebase is decoupled through the `DatabaseAdapter` abstract base class, so new database engines can be added without touching the agent.
@@ -381,9 +423,9 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-Expected result: 131 passed, 9 skipped.
+Expected result: 196 passed, 10 skipped.
 
-The 9 skipped tests are live integration tests marked `integration`. They need a running MySQL or MariaDB server and are skipped unless you point them at one by setting the `QUERYMIND_TEST_DB_URL` environment variable:
+The 10 skipped tests are live integration tests marked `integration`. They need a running MySQL or MariaDB server and are skipped unless you point them at one by setting the `QUERYMIND_TEST_DB_URL` environment variable:
 
 ```bash
 # Linux / macOS

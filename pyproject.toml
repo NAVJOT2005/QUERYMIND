@@ -9,7 +9,7 @@ description = "Workspace-aware natural-language-to-SQL for your terminal. Reads 
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-keywords = ["sql", "text-to-sql", "mysql", "cli", "llm"]
+keywords = ["sql", "text-to-sql", "mysql", "postgresql", "sqlite", "mcp", "cli", "llm"]
 dependencies = [
     "typer>=0.12",
     "rich>=13",
@@ -24,6 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.scripts]

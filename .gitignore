@@ -33,6 +33,10 @@ dist/
 Thumbs.db
 ehthumbs.db
 
+# generated demo database (rebuild: python scripts/build_sqlite_demo.py)
+demo/*.db
+demo/*.db-journal
+
 # coverage & logs
 *.log
 .coverage

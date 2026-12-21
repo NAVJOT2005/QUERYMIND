@@ -33,14 +33,14 @@ from querymind.paths import find_project_root, project_config_path, user_config_
 PRESETS: dict[str, dict[str, Any]] = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash",
         "api_key_env": "GEMINI_API_KEY",
         "requires_key": True,
         "note": "Google AI Studio free tier (Flash models). Free-tier data may be used by Google.",
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
-        "model": "llama-3.3-70b-versatile",
+        "model": "openai/gpt-oss-120b",
         "api_key_env": "GROQ_API_KEY",
         "requires_key": True,
         "note": "Very fast free tier; per-model limits and token caps.",
@@ -78,10 +78,12 @@ DEFAULTS: dict[str, Any] = {
     },
     "database": {
         "url": "",
+        "engine": "mysql",  # mysql | postgres | sqlite (the URL scheme wins when set)
         "host": "127.0.0.1",
         "port": 3306,
         "user": "",
         "name": "",
+        "path": "",  # SQLite file; when set, the engine is SQLite
         "password_env": "QUERYMIND_DB_PASSWORD",
         "max_rows": 200,
         "timeout_s": 10,
@@ -144,6 +146,17 @@ class ResolvedProvider:
         return bool(self.api_key) or not self.requires_key
 
 
+# URL scheme -> (engine, driver default port). The driver part (mysql+pymysql) is ignored.
+SCHEMES: dict[str, tuple[str, int]] = {
+    "mysql": ("mysql", 3306),
+    "mariadb": ("mysql", 3306),
+    "postgres": ("postgres", 5432),
+    "postgresql": ("postgres", 5432),
+    "sqlite": ("sqlite", 0),
+    "sqlite3": ("sqlite", 0),
+}
+
+
 @dataclass
 class DBConfig:
     host: str
@@ -151,6 +164,13 @@ class DBConfig:
     user: str
     password: str
     database: str
+    dialect: str = "mysql"  # "mysql" | "postgres" | "sqlite"
+    path: str = ""           # SQLite file path; ":memory:" for an in-memory database
+
+    def describe(self) -> str:
+        if self.dialect == "sqlite":
+            return f"sqlite:{self.path or ':memory:'}"
+        return f"{self.dialect}://{self.user}@{self.host}:{self.port}/{self.database}"
 
 
 @dataclass
@@ -250,29 +270,80 @@ def usable_chain(settings: Settings) -> list[ResolvedProvider]:
     return out
 
 
+def _sqlite_path(raw: str, root: Path) -> str:
+    """Turn the part after `sqlite://` into an absolute file path (or ':memory:').
+
+    sqlite:///shop.db      -> <root>/shop.db   (three slashes: relative)
+    sqlite:////tmp/a.db    -> /tmp/a.db        (four slashes: absolute)
+    sqlite://:memory:      -> :memory:
+    """
+    if raw in (":memory:", "/:memory:", "memory", "/memory"):
+        return ":memory:"
+    if raw.startswith("//"):
+        target = raw[1:]
+    elif raw.startswith("/"):
+        target = raw[1:]
+    else:
+        target = raw
+    p = Path(target).expanduser()
+    return str(p if p.is_absolute() else (root / p).resolve())
+
+
+def _db_config_from_url(url: str, root: Path) -> DBConfig:
+    scheme = urlparse(url).scheme.split("+")[0].lower()
+    if scheme not in SCHEMES:
+        raise ConfigError(
+            f"Unsupported database URL scheme '{scheme}'. "
+            f"Supported: {', '.join(sorted(SCHEMES))}."
+        )
+    dialect, default_port = SCHEMES[scheme]
+
+    if dialect == "sqlite":
+        raw = url.split("://", 1)[1] if "://" in url else ""
+        path = _sqlite_path(raw, root)
+        name = "main" if path == ":memory:" else Path(path).stem
+        return DBConfig(host="", port=0, user="", password="", database=name,
+                        dialect="sqlite", path=path)
+
+    parsed = urlparse(url)
+    return DBConfig(
+        host=parsed.hostname or "127.0.0.1",
+        port=parsed.port or default_port,
+        user=unquote(parsed.username or ""),
+        password=unquote(parsed.password or ""),
+        database=(parsed.path or "/").lstrip("/"),
+        dialect=dialect,
+    )
+
+
 def resolve_db_config(settings: Settings) -> DBConfig:
     root = settings.root
-    url, _ = secrets.lookup("QUERYMIND_DB_URL", root)
-    url = url or settings.db.get("url") or ""
-    if url:
-        parsed = urlparse(url)
-        if parsed.scheme.split("+")[0] not in ("mysql", "mariadb"):
-            raise ConfigError(f"Unsupported database URL scheme '{parsed.scheme}' (MySQL only for now).")
-        return DBConfig(
-            host=parsed.hostname or "127.0.0.1",
-            port=parsed.port or 3306,
-            user=unquote(parsed.username or ""),
-            password=unquote(parsed.password or ""),
-            database=(parsed.path or "/").lstrip("/"),
-        )
     db = settings.db
+    url, _ = secrets.lookup("QUERYMIND_DB_URL", root)
+    url = url or db.get("url") or ""
+    if url:
+        return _db_config_from_url(url, root)
+    if db.get("path"):
+        raw = str(db["path"])
+        if raw.startswith(("sqlite://", "sqlite3://")):
+            raw = raw.split("://", 1)[1]
+        path = _sqlite_path(raw, root)
+        name = "main" if path == ":memory:" else Path(path).stem
+        return DBConfig(host="", port=0, user="", password="", database=name,
+                        dialect="sqlite", path=path)
+
+    engine = str(db.get("engine") or "mysql").lower()
+    if engine not in ("mysql", "mariadb", "postgres", "postgresql"):
+        raise ConfigError(f"Unsupported database.engine '{engine}' (mysql, postgres, or sqlite).")
+    dialect = "postgres" if engine.startswith("postgres") else "mysql"
     if not db.get("user") or not db.get("name"):
         raise ConfigError(
             "No database configured. Run `querymind init`, or set QUERYMIND_DB_URL "
-            "(e.g. mysql://user:pass@127.0.0.1:3306/mydb)."
+            "(e.g. mysql://user:pass@127.0.0.1:3306/mydb, postgresql://user:pass@127.0.0.1:5432/mydb, "
+            "sqlite:///./shop.db)."
         )
     password, _ = secrets.lookup(db.get("password_env", "QUERYMIND_DB_PASSWORD"), root)
     return DBConfig(
         host=db["host"], port=int(db["port"]), user=db["user"],
-        password=password or "", database=db["name"],
+        password=password or "", database=db["name"], dialect=dialect,
     )
