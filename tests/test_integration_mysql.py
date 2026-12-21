@@ -58,6 +58,9 @@ def test_database_layer_denies_writes_even_if_validator_were_bypassed(adapter, s
 
 
 def test_server_side_timeout(adapter):
-    with pytest.raises(DatabaseError):
+    # The WHERE clause stops MySQL from answering COUNT(*) from table statistics,
+    # so this cross join really must run and hit the 3 s server-side limit.
+    with pytest.raises(DatabaseError, match="(?i)interrupted|timeout|timed out"):
         adapter.execute_readonly(
-            "SELECT COUNT(*) FROM order_items a, order_items b, order_items c, order_items d", 5)
+            "SELECT COUNT(*) FROM order_items a, order_items b, order_items c, order_items d "
+            "WHERE a.quantity * b.quantity * c.quantity * d.quantity > 10", 5)
