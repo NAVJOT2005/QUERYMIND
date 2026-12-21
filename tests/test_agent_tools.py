@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from querymind.agent.agent import Agent
-from tests.fakes import FakeAdapter, final, scripted_router, shop_schema
+from tests.fakes import FakeAdapter, final, scripted_router
 
 CFG = {"max_steps": 8, "max_repairs": 2, "privacy": "schema_only", "schema_budget_chars": 8000}
 

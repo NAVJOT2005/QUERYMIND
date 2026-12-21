@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Workspace-aware natural-language-to-SQL for your terminal. Reads your real schema, verifies queries safely, and works with free LLM APIs."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["sql", "text-to-sql", "mysql", "postgresql", "sqlite", "mcp", "cli", "llm"]
 dependencies = [
     "typer>=0.12",

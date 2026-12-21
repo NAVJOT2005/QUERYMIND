@@ -31,7 +31,6 @@ from querymind.config import DBConfig
 from querymind.errors import DatabaseError
 from querymind.safety.index_advisor import suggest_indexes_for_query
 
-
 _IDENT = re.compile(r"^[A-Za-z0-9_$]+$")
 
 

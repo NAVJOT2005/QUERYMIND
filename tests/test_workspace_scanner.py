@@ -6,7 +6,6 @@ from querymind.workspace import (
     parse_prisma,
     parse_sqlalchemy,
     propose_memory_addition,
-    scan_workspace_models,
     search_workspace,
 )
 

@@ -73,7 +73,7 @@ class FeedbackStore:
         if not self.path.is_file():
             return []
         examples: list[QueryExample] = []
-        with open(self.path, "r", encoding="utf-8") as f:
+        with open(self.path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:

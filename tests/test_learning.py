@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from querymind.learning.feedback import FeedbackStore, QueryExample, format_few_shot_examples
+from querymind.learning.feedback import FeedbackStore, format_few_shot_examples
 from querymind.learning.similarity import jaccard_similarity, rank_similar_examples, tokenize
 
 

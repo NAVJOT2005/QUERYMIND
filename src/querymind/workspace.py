@@ -15,6 +15,18 @@ from urllib.parse import unquote, urlparse
 import yaml
 from dotenv import dotenv_values
 
+# Re-export scanner and search functions from workspace_scanner
+from querymind.workspace_scanner import (
+    ModelMetadata,
+    find_existing_sql_queries,
+    parse_django,
+    parse_prisma,
+    parse_sqlalchemy,
+    propose_memory_addition,
+    scan_workspace_models,
+    search_workspace,
+)
+
 NOTES_TEMPLATE = """# QueryMind project notes
 
 Write business rules here. QueryMind reads this file before every question, so it
@@ -122,18 +134,6 @@ def gitignore_covers_env(root: Path) -> bool | None:
     patterns = {ln.strip() for ln in gi.read_text().splitlines()}
     return bool(patterns & {".env", ".env*", "*.env", ".env.*", "/.env"})
 
-
-# Re-export scanner and search functions from workspace_scanner
-from querymind.workspace_scanner import (
-    ModelMetadata,
-    find_existing_sql_queries,
-    parse_django,
-    parse_prisma,
-    parse_sqlalchemy,
-    propose_memory_addition,
-    scan_workspace_models,
-    search_workspace,
-)
 
 __all__ = [
     "DBHint",

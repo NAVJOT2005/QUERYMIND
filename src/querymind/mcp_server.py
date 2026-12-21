@@ -117,7 +117,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> str:
             if res.plan_warnings:
                 output.append(f"Warnings: {'; '.join(res.plan_warnings)}")
             if res.index_suggestions:
-                output.append(f"Suggested indexes:\n" + "\n".join(f"  {idx}" for idx in res.index_suggestions))
+                output.append("Suggested indexes:\n" + "\n".join(f"  {idx}" for idx in res.index_suggestions))
             return "\n".join(output)
         finally:
             adapter.close()

@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 from querymind.history import (

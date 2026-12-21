@@ -27,8 +27,6 @@ from querymind.export import (
     generate_python_snippet,
 )
 from querymind.history import (
-    delete_saved_query,
-    get_saved_query,
     list_saved_queries,
     load_history,
     record_history,
@@ -54,7 +52,6 @@ from querymind.render import (
 )
 from querymind.safety import validate
 from querymind.safety.writer import execute_write_transaction, validate_write
-
 
 app = typer.Typer(
     help="Ask your database questions in plain English, from inside your project.",
@@ -730,7 +727,7 @@ def write_cmd(
             validated = validate_write(sql_or_instruction, set(schema.table_names), schema.database, adapter.dialect)
 
         def confirm_cb(val, affected_count, cols, preview_rows) -> bool:
-            out.print(f"\n[bold yellow]Dry-run executed inside a transaction:[/]")
+            out.print("\n[bold yellow]Dry-run executed inside a transaction:[/]")
             out.print(f"Target table: [cyan]{val.table}[/]")
             out.print(f"Statement type: [cyan]{val.statement_type}[/]")
             out.print(f"Affected rows: [bold red]{affected_count}[/]")
@@ -755,7 +752,7 @@ def write_cmd(
         if res.committed:
             out.print(f"[green]Transaction COMMITTED:[/] {res.affected_rows} rows affected.")
         else:
-            out.print(f"[yellow]Transaction ROLLED BACK:[/] No changes made to database.")
+            out.print("[yellow]Transaction ROLLED BACK:[/] No changes made to database.")
     except Exception as exc:
         raise _fail(exc)
     finally:
