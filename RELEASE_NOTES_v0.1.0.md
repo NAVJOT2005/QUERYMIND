@@ -29,10 +29,10 @@ The one miss was a provider throttle, not a wrong query. Details in `bench/repor
 ## Install
 
 ```bash
-pip install querymind-cli
+pip install querymind-sql
 ```
 
-Python 3.11 or newer. PostgreSQL users also need `pip install 'querymind-cli[postgres]'`.
+Python 3.11 or newer. PostgreSQL users also need `pip install 'querymind-sql[postgres]'`.
 
 ## Try it in 3 commands
 

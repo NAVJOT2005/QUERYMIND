@@ -3,8 +3,8 @@
 **Workspace-aware natural-language-to-SQL for your terminal. It reads your real schema, verifies every query safely, and works with free LLM APIs.**
 
 [![CI](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml/badge.svg)](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/querymind-cli)](https://pypi.org/project/querymind-cli/)
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/querymind-cli/)
+[![PyPI](https://img.shields.io/pypi/v/querymind-sql)](https://pypi.org/project/querymind-sql/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/querymind-sql/)
 [![Tests](https://img.shields.io/badge/tests-196%20passing-brightgreen)](https://github.com/NAVJOT2005/QUERYMIND/actions/workflows/ci.yml)
 [![Databases](https://img.shields.io/badge/databases-MySQL%20%7C%20PostgreSQL%20%7C%20SQLite-informational)](#)
 [![LLMs](https://img.shields.io/badge/LLMs-Gemini%20%7C%20Groq%20%7C%20Ollama-orange)](#)
@@ -129,7 +129,7 @@ querymind --help
 Or install the published package, with no clone:
 
 ```bash
-pip install querymind-cli        # or: pipx install querymind-cli
+pip install querymind-sql        # or: pipx install querymind-sql
 ```
 
 Or use Docker (no Python needed):
@@ -146,7 +146,7 @@ Mount the folder that holds your SQLite file at `/work`. For MySQL or PostgreSQL
 MySQL and MariaDB support (`pymysql`) and SQLite support (built into Python) work out of the box. To use PostgreSQL, also install a PostgreSQL driver:
 
 ```bash
-pip install "querymind-cli[postgres]"
+pip install "querymind-sql[postgres]"
 ```
 
 (`pg8000` is also supported as a pure-Python alternative.)

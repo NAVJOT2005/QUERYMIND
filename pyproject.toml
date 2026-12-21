@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "querymind-cli"
+name = "querymind-sql"
 version = "0.1.0"
 description = "Workspace-aware natural-language-to-SQL for your terminal. Reads your real schema, verifies queries safely, and works with free LLM APIs."
 readme = "README.md"
